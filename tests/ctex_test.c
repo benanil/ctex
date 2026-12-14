@@ -145,6 +145,19 @@ static void TestRoundTrip(void)
     remove(path);
 }
 
+static void TestKeyHash(void)
+{
+    CTexReader r;
+    CTexReaderFromText(&r, "gravity 1\n  sleep 0 # comment\nthis_key_is_longer_than_the_sixty_four_byte_key_buffer_of_the_reader_struct 2\n");
+    CHECK(CTexNextLine(&r) && r.keyHash == CTexHashKey("gravity") && CTexKeyIs(&r, "gravity"));
+    CHECK(r.keyHash != CTexHashKey("sleep"));
+    CHECK(CTexNextLine(&r) && r.keyHash == CTexHashKey("sleep"));
+    CHECK(CTexNextLine(&r) && r.keyHash == CTexHashKey("this_key_is_longer_than_the_sixty_four_byte_key_buffer_of_the_reader_struct"));
+    CHECK(!CTexNextLine(&r) && r.keyHash == 0u);
+    CHECK(CTexHashKey("") == 2166136261u);
+    CHECK(CTexHashKey("a") == 0xE40C292Cu); // FNV-1a reference value
+}
+
 // a failed write keeps the old file
 static void TestKeepsOldFile(void)
 {
@@ -175,6 +188,7 @@ int main(int argc, char** argv)
     TestBase64();
     TestFloats(floats);
     TestRoundTrip();
+    TestKeyHash();
     TestKeepsOldFile();
     printf(gFails ? "FAILED %d\n" : "ALL PASSED\n", gFails);
     return gFails != 0;

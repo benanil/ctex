@@ -130,9 +130,30 @@ typedef struct CTexReader_
     const char* path;        // for warnings
     uint32_t    version;
     uint32_t    line;
+    uint32_t    keyHash;     // CTexHashKey of the whole key, also for keys longer than CTEX_KEY_MAX
     bool        failed;
     char        key[CTEX_KEY_MAX];
 } CTexReader;
+
+#if defined(__cplusplus) && (__cplusplus >= 201103L || (defined(_MSVC_LANG) && _MSVC_LANG >= 201103L))
+    #define CTEX_CONSTEXPR constexpr
+#else
+    #define CTEX_CONSTEXPR
+#endif
+
+static inline CTEX_CONSTEXPR uint32_t ctex__hash_from(const char* s, uint32_t h)
+{
+    return *s ? ctex__hash_from(s + 1, (h ^ (uint8_t)*s) * 16777619u) : h;
+}
+
+// 32 bit FNV-1a of a key, matches CTexReader.keyHash. compare hashes instead of CTexKeyIs in hot loops:
+//   C++11:  switch (r.keyHash) { case CTexHashKey("gravity"): ... }   (constexpr, collisions are compile errors)
+//   C:      if (r.keyHash == CTexHashKey("gravity"))                 (folds to a constant when optimizing)
+// different keys can share a hash, check that the keys one loop compares are unique by hash
+static inline CTEX_CONSTEXPR uint32_t CTexHashKey(const char* key)
+{
+    return ctex__hash_from(key, 2166136261u);
+}
 
 // writes into path.tmp, CTexWriterEnd renames it over path
 CTEX_API bool CTexWriterBegin (CTexWriter* w, const char* path, const char* magic, uint32_t version);
@@ -155,7 +176,7 @@ CTEX_API void CTexReaderFromText(CTexReader* r, const char* text); // null termi
 CTEX_API void CTexReaderClose   (CTexReader* r);
 
 CTEX_API bool     CTexNextLine (CTexReader* r);                  // next record, its key goes to r->key. false at the end
-CTEX_API bool     CTexKeyIs    (const CTexReader* r, const char* key);
+CTEX_API bool     CTexKeyIs    (const CTexReader* r, const char* key); // or compare r->keyHash, see CTexHashKey
 CTEX_API bool     CTexReadLine (CTexReader* r, const char* key); // next record must have this key
 CTEX_API uint32_t CTexReadCount(CTexReader* r, const char* key, uint32_t max); // "key N" record, fails when N > max
 CTEX_API bool     CTexHasValue (CTexReader* r);                  // more values on the current line
@@ -728,16 +749,20 @@ CTEX_DEF bool CTexNextLine(CTexReader* r)
         if (r->p >= r->lineEnd) continue;
 
         int32_t n = 0;
+        uint32_t hash = 2166136261u;
         while (r->p < r->lineEnd && !ctex__is_space(*r->p))
         {
             if (n < CTEX_KEY_MAX - 1) r->key[n++] = *r->p;
+            hash = (hash ^ (uint8_t)*r->p) * 16777619u;
             r->p++;
         }
         r->key[n] = '\0';
+        r->keyHash = hash;
         r->valuesBegin = r->p;
         return true;
     }
     r->key[0] = '\0';
+    r->keyHash = 0u;
     r->p = r->lineEnd = r->valuesBegin = r->next;
     return false;
 }

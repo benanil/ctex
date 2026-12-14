@@ -49,6 +49,11 @@ if (CTexReaderOpen(&r, "settings.txt", "settings", 1))
 CTexReaderClose(&r);
 ```
 
+Key dispatch in hot loops can compare hashes instead of strings: `CTexReader.keyHash` holds the FNV-1a hash of the
+current key and `CTexHashKey("gravity")` computes the same value. It is `constexpr` in C++11, so keys work as
+`switch` labels (a hash collision between two labels is then a compile error), and C compilers fold it to a constant
+when optimizing.
+
 Fixed layouts read record by record: `CTexReadLine(&r, "key")` requires the next record to have that key, and
 `CTexReadCount(&r, "items", MAX)` reads a `items N` record and fails when N is over your limit.
 
